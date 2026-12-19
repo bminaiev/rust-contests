@@ -1,6 +1,9 @@
-use std::ops::{BitAndAssign, BitOrAssign, BitXorAssign, Not};
+use std::{
+    fmt::Debug,
+    ops::{BitAndAssign, BitOrAssign, BitXorAssign, Not},
+};
 
-#[derive(Hash, Clone, Eq, PartialOrd, PartialEq, Debug)]
+#[derive(Hash, Clone, Eq, PartialOrd, PartialEq)]
 pub struct BitSet {
     values: Vec<u64>,
 }
@@ -208,5 +211,18 @@ impl BitXorAssign<&BitSet> for BitSet {
         {
             *x ^= *y;
         }
+    }
+}
+
+impl Debug for BitSet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for i in 0..self.bit_len() {
+            if self.get(i) {
+                write!(f, "1")?;
+            } else {
+                write!(f, "0")?;
+            }
+        }
+        Ok(())
     }
 }
