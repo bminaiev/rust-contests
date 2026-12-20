@@ -83,44 +83,40 @@ impl Solver {
     }
 
     fn set(&mut self, l: usize, r: usize, v: i64) {
-        self.sqrt.iter_mut(
-            l..r,
-            |block| match block {
-                Part::Full(block) => {
-                    block.set_to_value = Some(v);
-                    block.add_to_every = 0;
-                    block.sum = v * block.n;
-                }
-                Part::Single(_block, single) => {
-                    *single = v;
-                }
-            },
-            true,
-        );
+        self.sqrt.iter_mut(l..r, |block| match block {
+            Part::Full(block) => {
+                block.set_to_value = Some(v);
+                block.add_to_every = 0;
+                block.sum = v * block.n;
+            }
+            Part::Single(single) => {
+                *single = v;
+            }
+        });
     }
 
     fn add_mex(&mut self, l: usize, r: usize) {
         self.query_bitset.clear();
-        self.sqrt.iter_mut(
-            l..r,
-            |block| match block {
-                Part::Full(_block) => {
-                    // NOTHING
+        self.sqrt.iter_mut(l..r, |block| match block {
+            Part::Full(_block) => {
+                // NOTHING
+            }
+            Part::Single(single) => {
+                if *single < MX as i64 {
+                    self.query_bitset.set_true(*single as usize);
                 }
-                Part::Single(_block, single) => {
-                    if *single < MX as i64 {
-                        self.query_bitset.set_true(*single as usize);
-                    }
-                }
-            },
-            false,
-        );
+            }
+        });
+        // Boundary values are already in query_bitset.
+        let first_full = l.div_ceil(self.block_size) * self.block_size;
         let mut mex = 0;
         for base in (0..).step_by(64) {
             let mut my = self.query_bitset.get_u64(base);
             // dbg!(self.block_size, my, l, r);
-            self.sqrt.iter_mut_only_full(l..r, |block| {
-                // dbg!("l..r", l, r);
+            self.sqrt.iter_mut_with_stop(first_full..r, |part| {
+                let Part::Full(block) = part else {
+                    return true;
+                };
                 if let Some(v) = block.set_to_value {
                     if v >= base as i64 && v < (base as i64 + 64) {
                         my |= 1 << (v as usize - base);
@@ -152,41 +148,33 @@ impl Solver {
         }
         // dbg!(mex);
         // if mex != 0 {
-        self.sqrt.iter_mut(
-            l..r,
-            |block| match block {
-                Part::Full(block) => {
-                    if let Some(v) = block.set_to_value {
-                        block.set_to_value = Some(v + mex as i64);
-                        block.sum = block.n * (v + mex as i64);
-                    } else {
-                        block.add_to_every += mex as i64;
-                        block.sum += block.n * mex as i64;
-                    }
+        self.sqrt.iter_mut(l..r, |block| match block {
+            Part::Full(block) => {
+                if let Some(v) = block.set_to_value {
+                    block.set_to_value = Some(v + mex as i64);
+                    block.sum = block.n * (v + mex as i64);
+                } else {
+                    block.add_to_every += mex as i64;
+                    block.sum += block.n * mex as i64;
                 }
-                Part::Single(_block, single) => {
-                    *single += mex as i64;
-                }
-            },
-            true,
-        );
+            }
+            Part::Single(single) => {
+                *single += mex as i64;
+            }
+        });
         // }
     }
 
     fn sum(&mut self, l: usize, r: usize) -> i64 {
         let mut res = 0;
-        self.sqrt.iter_mut(
-            l..r,
-            |block| match block {
-                Part::Full(block) => {
-                    res += block.sum;
-                }
-                Part::Single(_block, single) => {
-                    res += *single;
-                }
-            },
-            true,
-        );
+        self.sqrt.iter_mut(l..r, |block| match block {
+            Part::Full(block) => {
+                res += block.sum;
+            }
+            Part::Single(single) => {
+                res += *single;
+            }
+        });
         res
     }
 }
@@ -224,21 +212,21 @@ fn stress2() {
         const MAX_N: usize = 100;
         const MAX_V: i64 = 500;
         const MAX_M: usize = 100;
-        let n = rnd.gen(1..MAX_N);
+        let n = rnd.gen_range(1..MAX_N);
         let a = rnd.gen_vec(n, 0..MAX_V);
         // dbg!(a);
-        let block_size1 = rnd.gen(1..MAX_N);
-        let block_size2 = rnd.gen(1..MAX_N);
+        let block_size1 = rnd.gen_range(1..MAX_N);
+        let block_size2 = rnd.gen_range(1..MAX_N);
         // dbg!(block_size1, block_size2);
         let mut solver1 = Solver::new(a.clone(), block_size1);
         let mut solver2 = Solver::new(a.clone(), block_size2);
         for _ in 0..MAX_M {
-            let op_type = rnd.gen(1..4);
-            let l = rnd.gen(0..n);
-            let r = rnd.gen(l + 1..n + 1);
+            let op_type = rnd.gen_range(1..4);
+            let l = rnd.gen_range(0..n);
+            let r = rnd.gen_range(l + 1..n + 1);
             if op_type == 1 {
                 // set
-                let v = rnd.gen(0..MAX_V);
+                let v = rnd.gen_range(0..MAX_V);
                 // dbg!("set", l, r, v);
                 solver1.set(l, r, v);
                 solver2.set(l, r, v);
@@ -272,12 +260,12 @@ fn stress() {
         let a = rnd.gen_vec(n, 0..MAX_V);
         let mut solver = Solver::new(a.clone(), REAL_BLOCK_SIZE);
         for _ in 0..MAX_M {
-            let op_type = rnd.gen(1..4);
-            let l = rnd.gen(0..n);
-            let r = rnd.gen(l + 1..n + 1);
+            let op_type = rnd.gen_range(1..4);
+            let l = rnd.gen_range(0..n);
+            let r = rnd.gen_range(l + 1..n + 1);
             if op_type == 1 {
                 // set
-                let v = rnd.gen(0..MAX_V);
+                let v = rnd.gen_range(0..MAX_V);
                 solver.set(l, r, v);
             } else if op_type == 2 {
                 solver.add_mex(l, r);

@@ -181,7 +181,7 @@ fn stress() {
                     Part::Full(full) => {
                         full.rev = !full.rev;
                     }
-                    Part::Single(_block, value) => *value = -*value,
+                    Part::Single(value) => *value = -*value,
                 });
                 st.update(l..r, 1);
             } else {
@@ -197,7 +197,7 @@ fn stress() {
                         cur_balance = nbalance;
                         res += res_delta;
                     }
-                    Part::Single(_block, &mut x) => {
+                    Part::Single(&mut x) => {
                         cur_balance += x;
                         if x < 0 {
                             res += max(0, -cur_balance);
@@ -235,7 +235,7 @@ fn solve(input: &mut Input, _test_case: usize) {
                 Part::Full(full) => {
                     full.rev = !full.rev;
                 }
-                Part::Single(_block, value) => *value = -*value,
+                Part::Single(value) => *value = -*value,
             });
             st.update(l..r, 1);
         } else {
@@ -251,7 +251,7 @@ fn solve(input: &mut Input, _test_case: usize) {
                     cur_balance = nbalance;
                     res += res_delta;
                 }
-                Part::Single(_block, &mut x) => {
+                Part::Single(&mut x) => {
                     cur_balance += x;
                     if x < 0 {
                         res += max(0, -cur_balance);

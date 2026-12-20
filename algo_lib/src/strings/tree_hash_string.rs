@@ -3,6 +3,7 @@ use crate::misc::num_traits::Number;
 use crate::seg_trees::persistent_tree_rc::{
     PersistentTree, PersistentTreeNode, PersistentTreeWithoutLinks,
 };
+use crate::strings::hash_multiplier::default_multiplier;
 use std::cmp::{min, Ordering};
 use std::ops::Range;
 use std::rc::Rc;
@@ -80,7 +81,7 @@ pub fn default_tree_hash_string_context<M>(max_len: usize) -> Context<M>
 where
     M: Number,
 {
-    Context::new(max_len, M::from_i32(239017))
+    Context::new(max_len, M::from_i32(default_multiplier()))
 }
 
 impl<M> Context<M>

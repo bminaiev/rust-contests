@@ -1,8 +1,50 @@
 #[cfg(test)]
 pub mod tests {
+    use crate::math::modulo_31::Mod31;
+    use crate::math::modulo_61::Mod61;
     use crate::math::{modulo::*, modulo_pair::ModPair998_007};
+    use crate::misc::num_traits::Number;
+    use crate::misc::rand::Random;
 
     type Mod = Mod7;
+
+    fn check_mersenne<T: Number>(new: fn(i128) -> T, p: i128) {
+        let check = |a: i128, b: i128| {
+            let (x, y) = (new(a), new(b));
+            let (a, b) = (a.rem_euclid(p), b.rem_euclid(p));
+            assert_eq!(x.to_i128(), a);
+            assert_eq!((x + y).to_i128(), (a + b) % p);
+            assert_eq!((x - y).to_i128(), (a - b).rem_euclid(p));
+            assert_eq!((x * y).to_i128(), a * b % p);
+            if b != 0 {
+                assert_eq!(x / y * y, x);
+            }
+        };
+        let edges = [i128::MIN, -p, -1, 0, 1, p - 2, p - 1, p, p + 1, i128::MAX];
+        for a in edges {
+            for b in edges {
+                check(a, b);
+            }
+        }
+        let mut rnd = Random::new(787788);
+        for _ in 0..1000 {
+            check(rnd.gen_u64() as i128, rnd.gen_u64() as i128);
+        }
+    }
+
+    #[test]
+    fn mersenne() {
+        check_mersenne(Mod31::new, (1 << 31) - 1);
+        check_mersenne(Mod61::new, (1 << 61) - 1);
+        assert_eq!(
+            Mod31::new(u128::MAX).value() as u128,
+            u128::MAX % Mod31::MOD as u128
+        );
+        assert_eq!(
+            Mod61::new(u128::MAX).value() as u128,
+            u128::MAX % Mod61::MOD as u128
+        );
+    }
 
     #[test]
     fn add() {
@@ -24,6 +66,20 @@ pub mod tests {
         let x = Mod::new(3);
         let y = Mod::new(5);
         assert_eq!(format!("{}", x * y), "15");
+    }
+
+    #[test]
+    fn mul_large_residues() {
+        fn check<M: ModuloTrait>() {
+            let mut x = M::from_i32(-1);
+            let y = M::from_i32(-2);
+            assert_eq!(x * y, M::TWO);
+            x *= y;
+            assert_eq!(x, M::TWO);
+        }
+        check::<Mod7>();
+        check::<Mod9>();
+        check::<Mod_998_244_353>();
     }
 
     #[test]

@@ -66,7 +66,7 @@ fn solve(input: &mut Input, _test_case: usize) {
                 Part::Full(node) => {
                     res += node.count_le_values(max_val) - node.count_le_values(min_val - 1);
                 }
-                Part::Single(_node, &mut val) => {
+                Part::Single(&mut val) => {
                     if val >= min_val && val <= max_val {
                         res += 1;
                     }
@@ -90,7 +90,7 @@ fn solve(input: &mut Input, _test_case: usize) {
                         _ => unreachable!(),
                     };
                 }
-                Part::Single(_node, val) => {
+                Part::Single(val) => {
                     match query_type {
                         0 => {
                             val.update_min(x);

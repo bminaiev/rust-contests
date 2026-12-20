@@ -189,8 +189,9 @@ where
     type Output = Self;
 
     fn mul(self, rhs: Self) -> Self::Output {
-        let res = (self.0 as i64) * (rhs.0 as i64) % (M::val() as i64);
-        ModWithValue(res as i32, PhantomData)
+        let lhs = self.0 as u32 as u64;
+        let rhs = rhs.0 as u32 as u64;
+        ModWithValue((lhs * rhs % M::val() as u64) as i32, PhantomData)
     }
 }
 
@@ -199,7 +200,7 @@ where
     M: Value,
 {
     fn mul_assign(&mut self, rhs: Self) {
-        self.0 = ((self.0 as i64) * (rhs.0 as i64) % (M::val() as i64)) as i32;
+        *self = *self * rhs;
     }
 }
 

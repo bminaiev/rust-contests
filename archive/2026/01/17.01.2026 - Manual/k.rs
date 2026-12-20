@@ -177,7 +177,7 @@ impl Solver {
                 }
                 block.add += delta;
             }
-            algo_lib::collections::sqrt_decomposition::Part::Single(_, value) => {
+            algo_lib::collections::sqrt_decomposition::Part::Single(value) => {
                 *value += delta;
             }
         });
@@ -195,7 +195,7 @@ impl Solver {
                 block.set_to = Some(val);
                 block.add = 0;
             }
-            algo_lib::collections::sqrt_decomposition::Part::Single(_, value) => {
+            algo_lib::collections::sqrt_decomposition::Part::Single(value) => {
                 *value = val;
             }
         });
@@ -245,7 +245,7 @@ impl Solver {
                 cur_min = cur_min.min(block.mins[pos]);
                 cur_max = cur_max.max(block.maxs[pos]);
             }
-            algo_lib::collections::sqrt_decomposition::Part::Single(_, value) => {
+            algo_lib::collections::sqrt_decomposition::Part::Single(value) => {
                 let now_min = cur_min.min(*value);
                 let now_max = cur_max.max(*value);
                 res = res.overflowing_add((now_min as u64) * (now_max as u64)).0;

@@ -1,5 +1,6 @@
 use std::cmp::Ordering;
 use std::fmt::Debug;
+use std::num::Wrapping;
 use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
 pub trait HasConstants<T> {
@@ -129,6 +130,32 @@ has_constants_impl!(u64);
 has_constants_impl!(u128);
 has_constants_impl!(usize);
 has_constants_impl!(u8);
+
+impl<T: HasConstants<T>> HasConstants<Self> for Wrapping<T> {
+    const MAX: Self = Wrapping(T::MAX);
+    const MIN: Self = Wrapping(T::MIN);
+    const ZERO: Self = Wrapping(T::ZERO);
+    const ONE: Self = Wrapping(T::ONE);
+    const TWO: Self = Wrapping(T::TWO);
+}
+
+impl<T: ConvSimple<T>> ConvSimple<Self> for Wrapping<T> {
+    fn from_i32(val: i32) -> Self {
+        Wrapping(T::from_i32(val))
+    }
+
+    fn to_i32(self) -> i32 {
+        self.0.to_i32()
+    }
+
+    fn to_f64(self) -> f64 {
+        self.0.to_f64()
+    }
+
+    fn to_i128(self) -> i128 {
+        self.0.to_i128()
+    }
+}
 
 impl ConvSimple<Self> for f64 {
     fn from_i32(val: i32) -> Self {

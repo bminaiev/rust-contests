@@ -1,6 +1,27 @@
-use crate::collections::last_exn::LastExn;
+//! ```
+//! use algo_lib::strings::hash_string_context::{default_hash_context, HashContext};
+//!
+//! let text = b"abacaba";
+//! let n = text.len();
+//! // Reuse one context so the strings share the same random base.
+//! let ctx = default_hash_context(n); // Mod61 (2^61 - 1)
+//! let s = ctx.make_string(text);
+//! let pattern = ctx.make_string(b"aba");
+//! assert_eq!(s.calc_hash(0..3), s.calc_hash(4..7));
+//! assert_eq!(s.calc_hash(4..7), pattern.calc_hash(0..3));
+//!
+//! let _ = HashContext::mod9(n);       // 10^9 + 9
+//! let _ = HashContext::mod31(n);      // 2^31 - 1
+//! let _ = HashContext::wrapping32(n); // 2^32
+//! let _ = HashContext::wrapping64(n); // 2^64
+//! ```
+
 use crate::math::modulo::Mod9;
-use crate::misc::num_traits::{ConvSimple, Number};
+use crate::math::modulo_31::Mod31;
+use crate::math::modulo_61::Mod61;
+use crate::misc::num_traits::Number;
+use crate::strings::hash_multiplier::{default_multiplier, random_multiplier};
+use std::num::Wrapping;
 use std::ops::{Index, Range};
 
 pub struct HashContext<M>
@@ -8,7 +29,6 @@ where
     M: Number,
 {
     pub powers: Vec<M>,
-    #[allow(unused)]
     multiplier: M,
 }
 
@@ -44,8 +64,40 @@ where
     }
 }
 
-pub fn default_hash_context(max_len: usize) -> HashContext<Mod9> {
-    HashContext::new(max_len, Mod9::from_i32(239017))
+pub fn default_hash_context(max_len: usize) -> HashContext<Mod61> {
+    HashContext::mod61(max_len)
+}
+
+impl HashContext<Mod9> {
+    pub fn mod9(max_len: usize) -> Self {
+        Self::new(max_len, Mod9::new(default_multiplier()))
+    }
+}
+
+impl HashContext<Mod31> {
+    pub fn mod31(max_len: usize) -> Self {
+        Self::new(max_len, Mod31::new(random_multiplier(Mod31::MOD as u64)))
+    }
+}
+
+impl HashContext<Mod61> {
+    pub fn mod61(max_len: usize) -> Self {
+        Self::new(max_len, Mod61::new(random_multiplier(Mod61::MOD)))
+    }
+}
+
+impl HashContext<Wrapping<u32>> {
+    pub fn wrapping32(max_len: usize) -> Self {
+        let base = random_multiplier(1 << 32) as u32 | 1;
+        Self::new(max_len, Wrapping(base))
+    }
+}
+
+impl HashContext<Wrapping<u64>> {
+    pub fn wrapping64(max_len: usize) -> Self {
+        let base = random_multiplier(u64::MAX) | 1;
+        Self::new(max_len, Wrapping(base))
+    }
 }
 
 impl<Hash> HashContext<Hash>
@@ -54,9 +106,11 @@ where
 {
     pub fn new(max_len: usize, multiplier: Hash) -> Self {
         let mut powers = Vec::with_capacity(max_len + 1);
-        powers.push(Hash::ONE);
-        for i in 1..=max_len {
-            powers.push(powers[i - 1] * multiplier);
+        let mut power = Hash::ONE;
+        powers.push(power);
+        for _ in 0..max_len {
+            power *= multiplier;
+            powers.push(power);
         }
         Self { powers, multiplier }
     }
@@ -65,16 +119,15 @@ where
     where
         S: Number,
     {
-        let string = s.to_vec();
         let mut prefix_hash = Vec::with_capacity(s.len() + 1);
-        prefix_hash.push(Hash::ZERO);
-        for &symbol in s.iter() {
-            let next_hash =
-                *prefix_hash.last_exn() * self.multiplier + (Hash::from_i32(symbol.to_i32()));
-            prefix_hash.push(next_hash);
+        let mut hash = Hash::ZERO;
+        prefix_hash.push(hash);
+        for &symbol in s {
+            hash = hash * self.multiplier + Hash::from_i32(symbol.to_i32());
+            prefix_hash.push(hash);
         }
         HashString {
-            string,
+            string: s.to_vec(),
             prefix_hash,
             ctx: self,
         }
