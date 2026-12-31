@@ -1,3 +1,4 @@
+pub mod b_plus_tree;
 pub mod bottom_up_seg_tree;
 pub mod fenwick;
 pub mod fenwick_max;
@@ -21,6 +22,8 @@ pub mod li_chao_tree_tests;
 pub mod optimized_seg_tree;
 pub mod persistent_tree;
 pub mod persistent_tree_rc;
+mod prefix_search;
 pub mod seg_tree_2d;
 pub mod seg_tree_trait;
+pub mod simple_seg_tree;
 pub mod treap;

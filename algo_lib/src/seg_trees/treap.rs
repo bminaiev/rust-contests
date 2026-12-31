@@ -1,4 +1,15 @@
-use std::ops::Range;
+//! ```
+//! use algo_lib::seg_trees::{treap::{NodeRef, Treap}, lazy_seg_tree_add_sum::Node};
+//! let mut tree = Treap::new();
+//! let mut root = NodeRef::NULL;
+//! for (i, x) in [8, 2, 3, 1].into_iter().enumerate() {
+//!     tree.insert(&mut root, i, Node::new(x));
+//! }
+//! assert_eq!(tree.first_true(root, 1.., |p| p.sum >= 5), 2);
+//! ```
+
+use super::prefix_search::{bounds, Prefix};
+use std::ops::{Range, RangeBounds};
 
 use crate::{misc::rand::Random, seg_trees::seg_tree_trait::SegTreeNode};
 
@@ -152,53 +163,59 @@ impl<T: SegTreeNode> Treap<T> {
         }
     }
 
-    // first pos such that f(query(0..=pos)) = true
-    // if no such pos exists, returns the number of leafs
-    pub fn find_first_true_pos(&mut self, root: NodeRef, mut f: impl FnMut(&T) -> bool) -> usize {
-        if root.is_null() {
-            return 0;
-        }
-        if !f(&self.get(root).tree_values) {
-            return self.len(root);
-        }
-        let mut prefix: Option<T> = None;
-        let mut pos = 0;
-        let mut node = root;
-        loop {
-            self.push_update(node);
-            if self.get(node).len == 1 {
-                break;
-            }
-            let left_child = self.get(node).child[0];
-            if !left_child.is_null() {
-                let check_node = match &prefix {
-                    Some(prefix) => {
-                        T::join_nodes(prefix, &self.get(left_child).tree_values, &self.context)
-                    }
-                    None => self.get(left_child).tree_values.clone(),
-                };
-                if f(&check_node) {
-                    node = self.get(node).child[0];
-                    continue;
-                } else {
-                    pos += self.len(left_child);
-                    prefix = Some(check_node);
-                }
-            }
-            let check_node = match &prefix {
-                Some(prefix) => T::join_nodes(prefix, &self.get(node).value, &self.context),
-                None => self.get(node).value.clone(),
-            };
+    pub fn find_first_true_pos(&mut self, root: NodeRef, f: impl FnMut(&T) -> bool) -> usize {
+        self.first_true(root, .., f)
+    }
 
-            if f(&check_node) {
-                break;
-            } else {
-                prefix = Some(check_node);
-                node = self.get(node).child[1];
-                pos += 1;
+    /// For `l..r`, return the first zero-based position `i` in that range where
+    /// `pred` holds for the whole prefix `l..=i`. Return `r` if there is no match.
+    /// The predicate must stay true as the prefix grows. Empty prefixes are never tested.
+    pub fn first_true(
+        &mut self,
+        root: NodeRef,
+        range: impl RangeBounds<usize>,
+        pred: impl FnMut(&T) -> bool,
+    ) -> usize {
+        let range = bounds(range, self.len(root));
+        self.first_true_(root, 0, &range, &mut Prefix::new(pred))
+    }
+
+    fn first_true_(
+        &mut self,
+        node: NodeRef,
+        start: usize,
+        range: &Range<usize>,
+        prefix: &mut Prefix<T, impl FnMut(&T) -> bool>,
+    ) -> usize {
+        let end = start + self.len(node);
+        if node.is_null() || end <= range.start || start >= range.end {
+            return range.end;
+        }
+        if range.start <= start && end <= range.end {
+            if !prefix.test(&self.get(node).tree_values, |a, b| {
+                T::join_nodes(a, b, &self.context)
+            }) {
+                return range.end;
+            }
+            if end == start + 1 {
+                return start;
             }
         }
-        pos
+        self.push_update(node);
+        let [left, right] = self.get(node).child;
+        let pos = self.first_true_(left, start, range, prefix);
+        if pos != range.end {
+            return pos;
+        }
+        let mid = start + self.len(left);
+        if range.contains(&mid)
+            && prefix.test(&self.get(node).value, |a, b| {
+                T::join_nodes(a, b, &self.context)
+            })
+        {
+            return mid;
+        }
+        self.first_true_(right, mid + 1, range, prefix)
     }
 
     pub fn query(&mut self, root: NodeRef, range: Range<usize>) -> Option<T> {

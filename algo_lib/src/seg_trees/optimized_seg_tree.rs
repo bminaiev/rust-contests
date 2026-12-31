@@ -1,4 +1,12 @@
-use std::ops::Range;
+//! ```
+//! use algo_lib::seg_trees::{optimized_seg_tree::OptimizedSegTree, lazy_seg_tree_add_sum::Node};
+//! let mut st = OptimizedSegTree::new(6, |_| Node::new(1));
+//! st.update(1..5, 2);
+//! assert_eq!(st.first_true(2.., |p| p.sum >= 5), 3);
+//! ```
+
+use super::prefix_search::{bounds, search_blocks, Prefix};
+use std::ops::{Range, RangeBounds};
 
 use super::seg_tree_trait::SegTreeNode;
 
@@ -11,10 +19,10 @@ use super::seg_tree_trait::SegTreeNode;
 ///
 /// Uses a power-of-two leaf base, `2 * base` node slots and `base` lazy slots.
 /// Traversals allocate no memory and take O(log n); whole-array queries take O(1).
-/// Queries do not mutate the tree: pending tags are applied to the query's
+/// Range reads via `get` do not mutate the tree. Pending tags are applied to the query's
 /// accumulators instead of being pushed to children. Node operations themselves
 /// may allocate or cost more than O(1), depending on the `SegTreeNode` implementation.
-/// Unlike `SegTree`, this does not expose expert node indices or predicate searches.
+/// Unlike `SegTree`, this does not expose expert node indices.
 #[derive(Clone)]
 pub struct OptimizedSegTree<T: SegTreeNode> {
     n: usize,
@@ -236,6 +244,28 @@ impl<T: SegTreeNode> OptimizedSegTree<T> {
             lv >>= 1;
         }
         result
+    }
+
+    /// For `l..r`, return the first zero-based position `i` in that range where
+    /// `pred` holds for the aggregate of `l..=i`. Return `r` if there is no match.
+    /// The predicate must stay true as the prefix grows. Empty prefixes are never tested.
+    pub fn first_true(
+        &mut self,
+        range: impl RangeBounds<usize>,
+        pred: impl FnMut(&T) -> bool,
+    ) -> usize {
+        let range = bounds(range, self.n);
+        if range.is_empty() {
+            return range.end;
+        }
+        self.push_boundaries(self.base + range.start, self.base + range.end);
+        let mut prefix = Prefix::new(pred);
+        search_blocks(self.base, range, |v, descending| {
+            if descending {
+                self.push(v / 2);
+            }
+            prefix.test(&self.tree[v], |a, b| T::join_nodes(a, b, &self.context))
+        })
     }
 
     pub fn update_point(&mut self, pos: usize, new_node: T) {

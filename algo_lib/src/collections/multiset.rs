@@ -1,4 +1,17 @@
+//! ```
+//! use algo_lib::collections::multiset::MultiSet;
+//!
+//! let mut set = MultiSet::new();
+//! for x in [2, 5, 5, 8] {
+//!     set.insert(x);
+//! }
+//! assert_eq!(set.pop_first_in(3..), Some(5));
+//! assert_eq!(set.pop_last_in(..8), Some(5));
+//! assert_eq!(set.pop_first_in(3..8), None);
+//! ```
+
 use std::collections::BTreeMap;
+use std::ops::RangeBounds;
 
 #[derive(Default)]
 pub struct MultiSet<T> {
@@ -34,6 +47,26 @@ impl<T: Ord> MultiSet<T> {
         } else {
             false
         }
+    }
+
+    /// Remove one occurrence of the smallest key in the range.
+    pub fn pop_first_in(&mut self, range: impl RangeBounds<T>) -> Option<T>
+    where
+        T: Clone,
+    {
+        let key = self.set.range(range).next()?.0.clone();
+        self.remove(&key);
+        Some(key)
+    }
+
+    /// Remove one occurrence of the largest key in the range.
+    pub fn pop_last_in(&mut self, range: impl RangeBounds<T>) -> Option<T>
+    where
+        T: Clone,
+    {
+        let key = self.set.range(range).next_back()?.0.clone();
+        self.remove(&key);
+        Some(key)
     }
 
     pub fn first(&self) -> Option<&T> {

@@ -1,4 +1,12 @@
-use std::ops::Range;
+//! ```
+//! use algo_lib::seg_trees::lazy_seg_tree_add_sum::{Node, SegTreeAddSum};
+//! let mut st = SegTreeAddSum::new(6, |_| Node::new(1));
+//! st.update(1..5, 2);
+//! assert_eq!(st.first_true(2.., |p| p.sum >= 5), 3);
+//! ```
+
+use super::prefix_search::{bounds, Prefix};
+use std::ops::{Range, RangeBounds};
 
 use crate::seg_trees::seg_tree_trait::SegTreeNode;
 
@@ -164,6 +172,46 @@ impl<T: SegTreeNode> SegTree<T> {
         for (v, vr) in to_pull.into_iter().rev() {
             self.pull(v, vr);
         }
+    }
+
+    /// For `l..r`, return the first zero-based position `i` in that range where
+    /// `pred` holds for the aggregate of `l..=i`. Return `r` if there is no match.
+    /// The predicate must stay true as the prefix grows. Empty prefixes are never tested.
+    pub fn first_true(
+        &mut self,
+        range: impl RangeBounds<usize>,
+        pred: impl FnMut(&T) -> bool,
+    ) -> usize {
+        let range = bounds(range, self.n);
+        self.first_true_(0, 0, self.n, &range, &mut Prefix::new(pred))
+    }
+
+    fn first_true_(
+        &mut self,
+        v: usize,
+        l: usize,
+        r: usize,
+        range: &Range<usize>,
+        prefix: &mut Prefix<T, impl FnMut(&T) -> bool>,
+    ) -> usize {
+        if range.end <= l || r <= range.start {
+            return range.end;
+        }
+        if range.start <= l && r <= range.end {
+            if !prefix.test(&self.tree[v], |a, b| T::join_nodes(a, b, &self.context)) {
+                return range.end;
+            }
+            if r - l == 1 {
+                return l;
+            }
+        }
+        self.push(v, l, r);
+        let m = (l + r) / 2;
+        let pos = self.first_true_(v + 1, l, m, range, prefix);
+        if pos != range.end {
+            return pos;
+        }
+        self.first_true_(v + 2 * (m - l), m, r, range, prefix)
     }
 
     fn find_last_true_(
