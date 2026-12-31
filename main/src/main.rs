@@ -1,303 +1,160 @@
-use std::time::Instant;
 
-use crate::algo_lib::collections::sqrt_decomposition::{Part, SqrtDecomposition, SqrtNode};
-
-use crate::algo_lib::geometry::convex_hull_trick::{ConvexHullTrick, Line};
 use crate::algo_lib::io::input::Input;
 use crate::algo_lib::io::output::Output;
-use crate::algo_lib::misc::rand::Random;
 
-#[derive(Clone, Copy, Debug)]
-struct Item {
-    a: i64,
-    b: i64,
+#[derive(Clone, Copy)]
+struct Segm {
+    l: i64,
+    r: i64,
+    id: usize,
 }
 
-fn solve_slow(mut a: Vec<Item>) -> Vec<i64> {
-    let n = a.len();
-    let mut res = vec![i64::MIN; n];
-    a.sort_by_key(|i| -i.b);
-    for mask in 1usize..(1 << n) {
-        let mut take = 0;
-        let mut sum = 0;
-        for i in 0..n {
-            if ((1 << i) & mask) != 0 {
-                sum += a[i].a - a[i].b * take as i64;
-                take += 1;
-            }
-        }
-        res[take - 1] = res[take - 1].max(sum);
+fn intersection(a: &[Segm]) -> Option<i64> {
+    let mut mx_l = i64::MIN;
+    let mut mn_r = i64::MAX;
+    for s in a.iter() {
+        mx_l = mx_l.max(s.l);
+        mn_r = mn_r.min(s.r);
     }
-    res
+    if mx_l <= mn_r {
+        Some(mx_l)
+    } else {
+        None
+    }
 }
 
-fn solve_fast(mut a: Vec<Item>) -> Vec<i64> {
-    let mut res = vec![];
-    let n = a.len();
-    let mut used = vec![false; n];
-    a.sort_by_key(|i| -i.b);
-    let mut mask = 0;
-    let get_cost = |mask: usize| -> i64 {
-        let mut take = 0;
-        let mut sum = 0;
-        for i in 0..n {
-            if ((1 << i) & mask) != 0 {
-                sum += a[i].a - a[i].b * take as i64;
-                take += 1;
-            }
-        }
-        sum
-    };
-    for _ in 0..n {
-        let mut best = i64::MIN;
-        let mut best_i = 0;
-        for i in 0..n {
-            if used[i] {
+fn solve_case(a: &[Segm]) -> Option<Vec<i64>> {
+    let mut big = vec![];
+    let mut small = vec![];
+    for i in 0..a.len() {
+        let mut is_big = false;
+        for j in 0..a.len() {
+            if i == j {
                 continue;
             }
-            let cur_cost = get_cost(mask | (1 << i));
-            if cur_cost > best {
-                best = cur_cost;
-                best_i = i;
+            if a[i].l <= a[j].l && a[j].r <= a[i].r {
+                if a[i].l == a[j].l && a[i].r == a[j].r && j < i {
+                    continue;
+                }
+                is_big = true;
             }
         }
-        used[best_i] = true;
-        mask |= 1 << best_i;
-        res.push(best);
+        if is_big {
+            big.push(a[i]);
+        } else {
+            small.push(a[i]);
+        }
     }
-    res
-}
-
-fn solve_fast2(mut a: Vec<Item>) -> Vec<i64> {
+    small.sort_by_key(|s| s.l);
+    for i in 0..(small.len() - 1) {
+        if small[i].r > small[i + 1].r {
+            unreachable!();
+        }
+    }
+    big.sort_by_key(|s| s.r);
+    assert!(small.len() >= 1);
+    let mut dp = vec![usize::MAX; small.len() + 1];
     let n = a.len();
-    a.sort_by_key(|i| -i.b);
-    // let mut used = vec![false; n];
-    let mut res = vec![];
-    let mut cur_cost = vec![0; n];
-    for i in 0..n {
-        cur_cost[i] = a[i].a;
-    }
-    let mut cur_res = 0;
-    for _ in 0..n {
-        let mut bi = n;
-        let mut bcost = i64::MIN;
-        for i in 0..n {
-            if cur_cost[i] > bcost {
-                bcost = cur_cost[i];
-                bi = i;
-            }
+    let mut res = vec![vec![i64::MAX; n]; small.len() + 1];
+    dp[0] = 0;
+    for ok_pref in 0..dp.len() - 1 {
+        let used_cnt = dp[ok_pref];
+        if used_cnt == usize::MAX {
+            continue;
         }
-        assert_ne!(bi, n);
-        cur_res += cur_cost[bi];
-        cur_cost[bi] = i64::MIN / 2;
-
-        for i in bi + 1..n {
-            cur_cost[i] -= a[i].b;
-        }
-        let my_bi = a[bi].b;
-        for i in 0..bi {
-            cur_cost[i] -= my_bi;
-        }
-
-        res.push(cur_res);
-    }
-    res
-}
-
-#[derive(Clone, Copy, Default)]
-struct ItemIdx {
-    a: i64,
-    b: i64,
-    idx: usize,
-}
-
-#[derive(Clone, Default)]
-struct Node {
-    chull: ConvexHullTrick,
-    add: i64,
-    mult: i64,
-}
-
-impl Node {
-    fn get_max_value(&mut self) -> ItemIdx {
-        let best = self.chull.get_iter(self.mult);
-        ItemIdx {
-            a: best.a * self.mult + self.add + best.b,
-            b: 0,
-            idx: best.id,
-        }
-    }
-}
-
-impl SqrtNode for Node {
-    type Value = ItemIdx;
-
-    fn relax(&mut self, raw_values: &mut [Self::Value]) {
-        let sz = raw_values.len();
-        for i in 0..sz {
-            raw_values[i].a -= self.mult * raw_values[i].b;
-            raw_values[i].a += self.add;
-        }
-        self.mult = 0;
-        self.add = 0;
-    }
-
-    fn rebuild(&mut self, raw_values: &[Self::Value]) {
-        let chull: Vec<_> = raw_values
-            .iter()
-            .map(|v| Line {
-                a: -v.b,
-                b: v.a,
-                id: v.idx,
-            })
-            .collect();
-        self.chull = ConvexHullTrick::new(chull);
-        self.mult = 0;
-    }
-}
-
-fn solve_fast3(mut a: Vec<Item>) -> Vec<i64> {
-    let n = a.len();
-    a.sort_by_key(|i| -i.b);
-    // for item in a.iter() {
-    //     dbg!(item);
-    // }
-    // let mut used = vec![false; n];
-    let mut res = vec![];
-    let mut cur_cost = vec![0; n];
-    for i in 0..n {
-        cur_cost[i] = a[i].a;
-    }
-    let mut cur_res = 0;
-
-    let mut raw_values = vec![];
-    for i in 0..n {
-        raw_values.push(ItemIdx {
-            a: cur_cost[i],
-            b: a[i].b,
-            idx: i,
-        });
-    }
-    const BLOCK_SIZE: usize = 150;
-    let mut sqrt = SqrtDecomposition::new(raw_values, BLOCK_SIZE, Node::default());
-
-    for _ in 0..n {
-        let mut bitem = ItemIdx {
-            a: i64::MIN,
-            b: 0,
-            idx: n,
-        };
-        let mut bcost = i64::MIN;
-
-        sqrt.iter_mut(0..n, |blck| match blck {
-            Part::Full(b) => {
-                let max_value = b.get_max_value();
-                if max_value.a > bcost {
-                    bcost = max_value.a;
-                    bitem = max_value;
+        {
+            // only take ok_pref
+            let mut cur_res = res[ok_pref].clone();
+            for i in used_cnt..big.len() {
+                let tmp = [small[ok_pref], big[i]];
+                if let Some(x) = intersection(&tmp) {
+                    cur_res[small[ok_pref].id] = x;
+                    cur_res[big[i].id] = x;
+                    if dp[ok_pref + 1] > i + 1 {
+                        dp[ok_pref + 1] = i + 1;
+                        res[ok_pref + 1] = cur_res.clone();
+                    }
+                    break;
                 }
             }
-            Part::Single(_) => {
-                unreachable!()
+        }
+        let mut segs = vec![small[ok_pref]];
+        for i in ok_pref + 1..small.len() {
+            segs.push(small[i]);
+            if let Some(x) = intersection(&segs) {
+                let mut cur_res = res[ok_pref].clone();
+                for j in ok_pref..=i {
+                    cur_res[small[j].id] = x;
+                }
+                if dp[i + 1] > used_cnt {
+                    dp[i + 1] = used_cnt;
+                    res[i + 1] = cur_res.clone();
+                }
+            } else {
+                break;
             }
-        });
-
-        assert_ne!(bcost, i64::MIN);
-        cur_res += bitem.a;
-
-        let pos = bitem.idx;
-        sqrt.iter_mut(pos..pos + 1, |blck| match blck {
-            Part::Full(b) => {
-                b.add = i64::MIN / 2;
-            }
-            Part::Single(val) => {
-                val.a = i64::MIN / 2;
-            }
-        });
-
-        sqrt.iter_mut(pos + 1..n, |blck| match blck {
-            Part::Full(b) => {
-                b.mult += 1;
-            }
-            Part::Single(val) => {
-                val.a -= val.b;
-            }
-        });
-
-        let my_bi = a[pos].b;
-
-        sqrt.iter_mut(0..pos, |blck| match blck {
-            Part::Full(b) => {
-                b.add -= my_bi;
-            }
-            Part::Single(val) => {
-                val.a -= my_bi;
-            }
-        });
-
-        res.push(cur_res);
+        }
     }
-    res
+    if dp[small.len()] == usize::MAX {
+        None
+    } else {
+        let mut res = res[small.len()].clone();
+        for i in 0..n {
+            if res[i] == i64::MAX {
+                let mut ok = false;
+                for j in 0..n {
+                    if res[j] != i64::MAX && res[j] >= a[i].l && res[j] <= a[i].r {
+                        res[i] = res[j];
+                        ok = true;
+                        break;
+                    }
+                }
+                assert!(ok);
+            }
+        }
+        {
+            let mut res_tmp = res.clone();
+            for i in 0..n {
+                assert!(res[i] >= a[i].l && res[i] <= a[i].r);
+            }
+            res_tmp.sort();
+            let mut i = 0;
+            while i != n {
+                let mut j = i;
+                while j != n && res_tmp[j] == res_tmp[i] {
+                    j += 1;
+                }
+                assert!(j - i > 1);
+                i = j;
+            }
+        }
+        Some(res)
+    }
 }
 
 fn solve(input: &mut Input, out: &mut Output) {
-    let n = input.usize();
-    let mut a = vec![];
-    for _ in 0..n {
-        a.push(Item {
-            a: input.i64(),
-            b: input.i64(),
-        });
+    let tc = input.usize();
+    for _ in 0..tc {
+        let n = input.usize();
+        let mut a = vec![];
+        for i in 0..n {
+            let l = input.i64();
+            let r = input.i64();
+            a.push(Segm { l, r, id: i });
+        }
+        if let Some(res) = solve_case(&a) {
+            out.println("YES");
+            out.println(res);
+        } else {
+            out.println("NO");
+        }
     }
-    let res = solve_fast3(a);
-    out.println(res);
 }
 
 pub(crate) fn run(mut input: Input, mut output: Output) -> bool {
     solve(&mut input, &mut output);
     output.flush();
     true
-}
-
-fn stress2() {
-    for it in 1.. {
-        let mut rnd = Random::new(it);
-        const MAX_V: i64 = 1_000_000_000;
-        dbg!(it);
-        let n = 200_000;
-        let mut items = vec![];
-        for _ in 0..n {
-            items.push(Item {
-                a: rnd.gen_range(0..MAX_V),
-                b: rnd.gen_range(0..MAX_V),
-            });
-        }
-        let start = Instant::now();
-        let res_fast = solve_fast3(items.clone());
-        dbg!(start.elapsed());
-    }
-}
-
-fn stress() {
-    for it in 3.. {
-        dbg!(it);
-        let mut rnd = Random::new(it);
-        const MAX_N: usize = 500;
-        const MAX_V: i64 = 100;
-        let n = rnd.gen_range(1..MAX_N);
-        let mut items = vec![];
-        for _ in 0..n {
-            items.push(Item {
-                a: rnd.gen_range(0..MAX_V),
-                b: rnd.gen_range(0..MAX_V),
-            });
-        }
-        let res_slow = solve_fast3(items.clone());
-        let res_fast = solve_fast2(items.clone());
-        assert_eq!(res_slow, res_fast);
-        assert_eq!(solve_fast3(items), res_fast);
-        // dbg!(res_slow, res_fast);
-    }
 }
 
 
@@ -310,299 +167,6 @@ fn main() {
     run(input, output);
 }
 pub mod algo_lib {
-pub mod collections {
-pub mod sqrt_decomposition {
-//! ```
-//! use algo_lib::collections::sqrt_decomposition::{Part, SqrtDecomposition, SqrtNode};
-//!
-//! #[derive(Clone)]
-//! struct Sum(i64);
-//! impl SqrtNode for Sum {
-//!     type Value = i64;
-//!     fn relax(&mut self, _: &mut [i64]) {}
-//!     fn rebuild(&mut self, values: &[i64]) { self.0 = values.iter().sum(); }
-//! }
-//!
-//! let mut sqrt = SqrtDecomposition::new(vec![1, 2, 3, 4], 2, Sum(0));
-//! sqrt.iter_mut(0..1, |part| {
-//!     if let Part::Single(x) = part { *x += 10; }
-//! });
-//! let mut sum = 0;
-//! sqrt.iter_mut(0..3, |part| match part {
-//!     Part::Full(block) => sum += block.0,
-//!     Part::Single(x) => sum += *x,
-//! });
-//! assert_eq!(sum, 16);
-//!
-//! let mut prefix = 0;
-//! let stopped = sqrt.iter_mut_with_stop(0..4, |part| {
-//!     prefix += match part { Part::Full(b) => b.0, Part::Single(x) => *x };
-//!     prefix >= 10
-//! });
-//! assert!(stopped);
-//! assert_eq!(prefix, 13); // Stopped after the first block.
-//! ```
-
-use std::collections::BTreeSet;
-use std::ops::Range;
-
-pub trait SqrtNode: Clone {
-    type Value: Clone;
-
-    /// Apply pending updates to the raw values before the first partial access.
-    fn relax(&mut self, raw_values: &mut [Self::Value]);
-    /// Build the block initially and after partial accesses, before its next full visit.
-    fn rebuild(&mut self, raw_values: &[Self::Value]);
-}
-
-pub struct SqrtDecomposition<T: SqrtNode> {
-    raw_values: Vec<T::Value>,
-    block_size: usize,
-    blocks: Vec<T>,
-    dirty: BTreeSet<usize>,
-}
-
-pub enum Part<'a, T: SqrtNode> {
-    Full(&'a mut T),
-    Single(&'a mut T::Value),
-}
-
-impl<T: SqrtNode> SqrtDecomposition<T> {
-    pub fn new(raw_values: Vec<T::Value>, block_size: usize, empty_block: T) -> Self {
-        assert!(block_size > 0);
-        let blocks = raw_values
-            .chunks(block_size)
-            .map(|values| {
-                let mut block = empty_block.clone();
-                block.rebuild(values);
-                block
-            })
-            .collect();
-        Self {
-            raw_values,
-            block_size,
-            blocks,
-            dirty: BTreeSet::new(),
-        }
-    }
-
-    fn full_blocks(&self, range: &Range<usize>) -> Range<usize> {
-        let end = if range.end == self.raw_values.len() {
-            self.blocks.len()
-        } else {
-            range.end / self.block_size
-        };
-        range.start.div_ceil(self.block_size)..end
-    }
-
-    fn block_range(&self, id: usize) -> Range<usize> {
-        let start = id * self.block_size;
-        start..(start + self.block_size).min(self.raw_values.len())
-    }
-
-    fn partial(&mut self, range: Range<usize>, f: &mut impl FnMut(Part<T>) -> bool) -> bool {
-        let id = range.start / self.block_size;
-        if self.dirty.insert(id) {
-            let all = self.block_range(id);
-            self.blocks[id].relax(&mut self.raw_values[all]);
-        }
-        self.raw_values[range]
-            .iter_mut()
-            .any(|x| f(Part::Single(x)))
-    }
-
-    fn full(&mut self, mut ids: Range<usize>, f: &mut impl FnMut(Part<T>) -> bool) -> bool {
-        if ids.is_empty() {
-            return false;
-        }
-        let mut visit = |block: &mut T| f(Part::Full(block));
-        if !self.dirty.is_empty() {
-            let mut dirty = self.dirty.extract_if(ids.clone(), |_| true);
-            while let Some(id) = dirty.next() {
-                if self.blocks[ids.start..id].iter_mut().any(&mut visit) {
-                    // The next dirty block was extracted but never visited.
-                    drop(dirty);
-                    self.dirty.insert(id);
-                    return true;
-                }
-                let start = id * self.block_size;
-                let end = (start + self.block_size).min(self.raw_values.len());
-                self.blocks[id].rebuild(&self.raw_values[start..end]);
-                ids.start = id;
-            }
-        }
-        self.blocks[ids].iter_mut().any(visit)
-    }
-
-    pub fn iter_mut<F: FnMut(Part<T>)>(&mut self, range: Range<usize>, mut f: F) {
-        self.iter_mut_with_stop(range, |part| {
-            f(part);
-            false
-        });
-    }
-
-    /// Visit parts from left to right. Stop and return `true` as soon as `f` returns `true`.
-    pub fn iter_mut_with_stop<F: FnMut(Part<T>) -> bool>(
-        &mut self,
-        range: Range<usize>,
-        mut f: F,
-    ) -> bool {
-        if range.is_empty() {
-            return false;
-        }
-        let full = self.full_blocks(&range);
-        let left_end = (full.start * self.block_size).min(range.end);
-        let right_start = (full.end * self.block_size).max(left_end);
-        if range.start < left_end && self.partial(range.start..left_end, &mut f) {
-            return true;
-        }
-        if self.full(full, &mut f) {
-            return true;
-        }
-        right_start < range.end && self.partial(right_start..range.end, &mut f)
-    }
-}
-}
-}
-pub mod geometry {
-pub mod convex_hull_trick {
-//! ```
-//! use algo_lib::geometry::convex_hull_trick::{ConvexHullTrick, Line};
-//!
-//! let mut hull = ConvexHullTrick::new(vec![
-//!     Line { a: -1, b: 3, id: 0 },
-//!     Line { a: 2, b: 0, id: 1 },
-//! ]);
-//! let best = hull.get(4); // Line maximizing a*x + b at x = 4.
-//! assert_eq!((best.id, best.eval(4)), (1, 8));
-//!
-//! // get_iter takes non-decreasing x until iter_reset().
-//! assert_eq!(hull.get_iter(0).id, 0);
-//! assert_eq!(hull.get_iter(2).id, 1);
-//! hull.iter_reset();
-//! assert_eq!(hull.get_iter(0).id, 0);
-//! ```
-
-use std::cmp::Reverse;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub struct Line {
-    pub a: i64,
-    pub b: i64,
-    pub id: usize,
-}
-
-impl Line {
-    pub fn eval(&self, x: i64) -> i128 {
-        self.a as i128 * x as i128 + self.b as i128
-    }
-
-    fn last_best_x(&self, next: &Self) -> i128 {
-        (self.b as i128 - next.b as i128).div_euclid(next.a as i128 - self.a as i128)
-    }
-
-    fn below_chord(&self, left: &Self, right: &Self) -> bool {
-        // Shift intercepts into u64. The weights sum to at most u64::MAX.
-        let y = |l: &Line| l.b.abs_diff(i64::MIN) as u128;
-        let dl = self.a.abs_diff(left.a) as u128;
-        let dr = self.a.abs_diff(right.a) as u128;
-        y(self) * (dl + dr) <= y(left) * dr + y(right) * dl
-    }
-}
-
-#[derive(Clone, Default)]
-pub struct ConvexHullTrick {
-    hull: Vec<(i128, Line)>,
-    pos: usize,
-    current: (i128, Line),
-}
-
-impl ConvexHullTrick {
-    // Only prefix maxima of b can win at x <= 0, and suffix maxima at x > 0.
-    fn candidates(lines: &mut [Line]) -> [&[Line]; 2] {
-        let mut left = 0;
-        let mut peak = 0;
-        for i in 1..lines.len() {
-            if lines[i].b > lines[left].b {
-                left += 1;
-                lines[left] = lines[i];
-                peak = i;
-            }
-        }
-        let mut right = lines.len();
-        for i in (peak + 1..lines.len()).rev() {
-            if right == lines.len() || lines[i].b > lines[right].b {
-                right -= 1;
-                lines[right] = lines[i];
-            }
-        }
-        [&lines[1..=left], &lines[right..]]
-    }
-
-    pub fn new(mut lines: Vec<Line>) -> Self {
-        assert!(!lines.is_empty());
-        lines.sort_unstable_by_key(|l| l.a);
-        lines.dedup_by(|next, prev| {
-            if next.a != prev.a {
-                return false;
-            }
-            if (next.b, Reverse(next.id)) > (prev.b, Reverse(prev.id)) {
-                *prev = *next;
-            }
-            true
-        });
-
-        let mut hull = vec![];
-        let mut last = lines[0];
-        for part in Self::candidates(&mut lines) {
-            for &line in part {
-                let right = part.last().unwrap();
-                if line.a != right.a && line.below_chord(&last, right) {
-                    continue;
-                }
-                let mut end = last.last_best_x(&line);
-                while let Some(&(x, prev)) = hull.last() {
-                    if x < end {
-                        break;
-                    }
-                    hull.pop();
-                    last = prev;
-                    end = last.last_best_x(&line);
-                }
-                hull.push((end, last));
-                last = line;
-            }
-        }
-        hull.push((i128::MAX, last));
-        Self {
-            current: hull[0],
-            hull,
-            pos: 0,
-        }
-    }
-
-    pub fn get(&self, x: i64) -> Line {
-        let pos = self.hull.partition_point(|&(end, _)| end < x as i128);
-        self.hull[pos].1
-    }
-
-    #[inline]
-    pub fn get_iter(&mut self, x: i64) -> Line {
-        assert!(!self.hull.is_empty());
-        while self.current.0 < x as i128 {
-            self.pos += 1;
-            self.current = self.hull[self.pos];
-        }
-        self.current.1
-    }
-
-    pub fn iter_reset(&mut self) {
-        self.pos = 0;
-        self.current = self.hull.first().copied().unwrap_or_default();
-    }
-}
-}
-}
 pub mod io {
 pub mod input {
 use std::fmt::Debug;
@@ -1124,309 +688,6 @@ macro_rules! dbg {
         eprintln!("[{}:{}] {} = {:?}",
                     file!(), line!(), stringify!($first_val), &$first_val)
     };
-}
-}
-pub mod gen_vector {
-pub fn gen_vec<T>(n: usize, f: impl FnMut(usize) -> T) -> Vec<T> {
-    (0..n).map(f).collect()
-}
-}
-pub mod num_traits {
-use std::cmp::Ordering;
-use std::fmt::Debug;
-use std::num::Wrapping;
-use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
-
-pub trait HasConstants<T> {
-    const MAX: T;
-    const MIN: T;
-    const ZERO: T;
-    const ONE: T;
-    const TWO: T;
-}
-
-pub trait ConvSimple<T> {
-    fn from_i32(val: i32) -> T;
-    fn to_i32(self) -> i32;
-    fn to_f64(self) -> f64;
-    fn to_i128(self) -> i128;
-}
-
-pub trait Signum {
-    fn signum(&self) -> i32;
-}
-
-pub trait Number:
-    Copy
-    + Clone
-    + Default
-    + Add<Output = Self>
-    + AddAssign
-    + Sub<Output = Self>
-    + SubAssign
-    + Mul<Output = Self>
-    + MulAssign
-    + Div<Output = Self>
-    + DivAssign
-    + PartialOrd
-    + PartialEq
-    + HasConstants<Self>
-    + Default
-    + Debug
-    + Sized
-    + ConvSimple<Self>
-{
-}
-
-/// Ordered floating-point arithmetic used by geometry algorithms.
-/// Implementations must retain their own precision in arithmetic and square roots.
-/// As with `OrdF64`, ordering assumes operands are not NaN.
-pub trait Double: Number + Ord + Neg<Output = Self> + From<f64> + From<i64> {
-    const EPS: Self;
-    /// Tolerance for checking computed intersections in debug assertions.
-    const SMALL_EPS: Self = Self::EPS;
-
-    fn abs(self) -> Self;
-    fn sqrt(self) -> Self;
-    fn is_finite(self) -> bool;
-
-    /// Accepts either absolute error or relative error against the smaller magnitude.
-    /// NaN never compares equal; infinities compare equal only to themselves.
-    fn eq_with_eps(&self, other: &Self, eps: Self) -> bool {
-        if !self.is_finite() || !other.is_finite() {
-            return self == other;
-        }
-        let abs_diff = (*self - *other).abs();
-        abs_diff <= eps || abs_diff <= self.abs().min(other.abs()) * eps
-    }
-
-    fn eq_with_default_eps(&self, other: &Self) -> bool {
-        self.eq_with_eps(other, Self::EPS)
-    }
-}
-
-impl<
-        T: Copy
-            + Add<Output = Self>
-            + AddAssign
-            + Sub<Output = Self>
-            + SubAssign
-            + Mul<Output = Self>
-            + MulAssign
-            + Div<Output = Self>
-            + DivAssign
-            + PartialOrd
-            + PartialEq
-            + HasConstants<Self>
-            + Default
-            + Debug
-            + Sized
-            + ConvSimple<Self>,
-    > Number for T
-{
-}
-
-macro_rules! has_constants_impl {
-    ($t: ident) => {
-        impl HasConstants<$t> for $t {
-            const MAX: $t = $t::MAX;
-            const MIN: $t = $t::MIN;
-            const ZERO: $t = 0;
-            const ONE: $t = 1;
-            const TWO: $t = 2;
-        }
-
-        impl ConvSimple<$t> for $t {
-            fn from_i32(val: i32) -> $t {
-                val as $t
-            }
-
-            fn to_i32(self) -> i32 {
-                self as i32
-            }
-
-            fn to_f64(self) -> f64 {
-                self as f64
-            }
-
-            fn to_i128(self) -> i128 {
-                self as i128
-            }
-        }
-    };
-}
-
-has_constants_impl!(i32);
-has_constants_impl!(i64);
-has_constants_impl!(i128);
-has_constants_impl!(u32);
-has_constants_impl!(u64);
-has_constants_impl!(u128);
-has_constants_impl!(usize);
-has_constants_impl!(u8);
-
-impl<T: HasConstants<T>> HasConstants<Self> for Wrapping<T> {
-    const MAX: Self = Wrapping(T::MAX);
-    const MIN: Self = Wrapping(T::MIN);
-    const ZERO: Self = Wrapping(T::ZERO);
-    const ONE: Self = Wrapping(T::ONE);
-    const TWO: Self = Wrapping(T::TWO);
-}
-
-impl<T: ConvSimple<T>> ConvSimple<Self> for Wrapping<T> {
-    fn from_i32(val: i32) -> Self {
-        Wrapping(T::from_i32(val))
-    }
-
-    fn to_i32(self) -> i32 {
-        self.0.to_i32()
-    }
-
-    fn to_f64(self) -> f64 {
-        self.0.to_f64()
-    }
-
-    fn to_i128(self) -> i128 {
-        self.0.to_i128()
-    }
-}
-
-impl ConvSimple<Self> for f64 {
-    fn from_i32(val: i32) -> Self {
-        val as f64
-    }
-
-    fn to_i32(self) -> i32 {
-        self as i32
-    }
-
-    fn to_f64(self) -> f64 {
-        self
-    }
-
-    fn to_i128(self) -> i128 {
-        self as i128
-    }
-}
-
-impl HasConstants<Self> for f64 {
-    const MAX: Self = Self::MAX;
-    const MIN: Self = -Self::MAX;
-    const ZERO: Self = 0.0;
-    const ONE: Self = 1.0;
-    const TWO: Self = 2.0;
-}
-
-impl<T: Number + Ord> Signum for T {
-    fn signum(&self) -> i32 {
-        match self.cmp(&T::ZERO) {
-            Ordering::Greater => 1,
-            Ordering::Less => -1,
-            Ordering::Equal => 0,
-        }
-    }
-}
-}
-pub mod rand {
-use crate::algo_lib::misc::gen_vector::gen_vec;
-use crate::algo_lib::misc::num_traits::Number;
-use std::ops::Range;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-
-pub struct Random {
-    state: u64,
-}
-
-impl Random {
-    pub fn gen_u64(&mut self) -> u64 {
-        let mut x = self.state;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.state = x;
-        x
-    }
-
-    #[allow(dead_code)]
-    pub fn next_in_range(&mut self, from: usize, to: usize) -> usize {
-        assert!(from < to);
-        (from as u64 + self.gen_u64() % ((to - from) as u64)) as usize
-    }
-
-    pub fn gen_index<T>(&mut self, a: &[T]) -> usize {
-        self.gen_range(0..a.len())
-    }
-
-    #[allow(dead_code)]
-    #[inline(always)]
-    pub fn gen_double(&mut self) -> f64 {
-        (self.gen_u64() as f64) / (usize::MAX as f64)
-    }
-
-    #[allow(dead_code)]
-    pub fn new(seed: u64) -> Self {
-        let state = if seed == 0 { 787788 } else { seed };
-        Self { state }
-    }
-
-    pub fn new_time_seed() -> Self {
-        let time = SystemTime::now();
-        let seed = (time.duration_since(UNIX_EPOCH).unwrap().as_nanos() % 1_000_000_000) as u64;
-        if seed == 0 {
-            Self::new(787788)
-        } else {
-            Self::new(seed)
-        }
-    }
-
-    #[allow(dead_code)]
-    pub fn gen_permutation(&mut self, n: usize) -> Vec<usize> {
-        let mut result: Vec<_> = (0..n).collect();
-        for i in 0..n {
-            let idx = self.next_in_range(0, i + 1);
-            result.swap(i, idx);
-        }
-        result
-    }
-
-    pub fn shuffle<T>(&mut self, a: &mut [T]) {
-        for i in 1..a.len() {
-            a.swap(i, self.gen_range(0..i + 1));
-        }
-    }
-
-    pub fn gen_range<T>(&mut self, range: Range<T>) -> T
-    where
-        T: Number,
-    {
-        let from = T::to_i32(range.start);
-        let to = T::to_i32(range.end);
-        assert!(from < to);
-        let len = (to - from) as usize;
-        T::from_i32(self.next_in_range(0, len) as i32 + from)
-    }
-
-    pub fn gen_vec<T>(&mut self, n: usize, range: Range<T>) -> Vec<T>
-    where
-        T: Number,
-    {
-        gen_vec(n, |_| self.gen_range(range.clone()))
-    }
-
-    pub fn gen_nonempty_range(&mut self, n: usize) -> Range<usize> {
-        let x = self.gen_range(0..n);
-        let y = self.gen_range(0..n);
-        if x <= y {
-            x..y + 1
-        } else {
-            y..x + 1
-        }
-    }
-
-    pub fn gen_bool(&mut self) -> bool {
-        self.gen_range(0..2) == 0
-    }
 }
 }
 }
