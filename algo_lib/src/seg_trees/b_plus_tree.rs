@@ -16,8 +16,8 @@
 //! assert_eq!(tree.all().unwrap().sum, 5);
 //! ```
 
-use super::prefix_search::{bounds, Prefix};
-use super::seg_tree_trait::SegTreeNode;
+use crate::seg_trees::prefix_search::{bounds, Prefix};
+use crate::seg_trees::seg_tree_trait::SegTreeNode;
 use std::ops::{Range, RangeBounds};
 
 /// A B+ tree indexed by position. Each non-root block is at least half full.
